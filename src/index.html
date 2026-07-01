@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aether Browser Shell Mockup</title>
+    <link rel="stylesheet" href="./styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <div class="browser-window">
+        <!-- Title Bar / Tabs / Controls -->
+        <div class="top-chrome">
+            <div class="title-bar">
+                <div class="window-controls">
+                    <div class="control red"></div>
+                    <div class="control yellow"></div>
+                    <div class="control green"></div>
+                </div>
+                
+                <div class="tabs-container" id="tabsContainer">
+                    <!-- Tabs will be injected here -->
+                </div>
+                <button class="new-tab-btn" id="newTabBtn" title="New Tab">
+                    <i class="fas fa-plus"></i>
+                </button>
+            </div>
+
+            <div class="toolbar">
+                <div class="nav-controls">
+                    <button class="nav-btn" id="backBtn" disabled title="Go Back"><i class="fas fa-arrow-left"></i></button>
+                    <button class="nav-btn" id="forwardBtn" disabled title="Go Forward"><i class="fas fa-arrow-right"></i></button>
+                    <button class="nav-btn" id="reloadBtn" title="Reload"><i class="fas fa-redo-alt"></i></button>
+                    <button class="nav-btn" id="homeBtn" title="Home"><i class="fas fa-home"></i></button>
+                </div>
+
+                <div class="address-bar-container">
+                    <div class="security-indicator" id="securityIndicator"><i class="fas fa-lock"></i></div>
+                    <div class="protocol-badge" id="protocolBadge">https://</div>
+                    <input type="text" class="address-input" id="addressInput" value="" placeholder="Search or enter web address">
+                    <button class="bookmark-btn" id="bookmarkBtn" title="Bookmark this page"><i class="far fa-star"></i></button>
+                </div>
+
+                <div class="engine-toggle" id="engineToggle" title="Switch Rendering Engine">
+                    <div class="engine-indicator aether active">
+                        <i class="fas fa-bolt"></i> Aether
+                    </div>
+                    <div class="engine-indicator chromium">
+                        <i class="fab fa-chrome"></i> Fallback
+                    </div>
+                </div>
+
+                <div class="profile-controls">
+                    <button class="action-btn" title="Downloads" id="downloadsBtn"><i class="fas fa-download"></i></button>
+                    <button class="action-btn" title="Extensions" id="extensionsBtn"><i class="fas fa-puzzle-piece"></i></button>
+                    <div class="status-badge" title="RAM Cache Active">
+                        <i class="fas fa-memory"></i>
+                    </div>
+                    <button class="menu-btn" id="menuBtn"><i class="fas fa-ellipsis-v"></i></button>
+                </div>
+            </div>
+
+            <!-- Bookmarks Bar -->
+            <div class="bookmarks-bar" id="bookmarksBar">
+                <!-- Bookmarks injected here -->
+            </div>
+        </div>
+
+        <!-- Viewport -->
+        <div class="viewport-container" id="viewportContainer">
+            <!-- Simulated Aether Overlay -->
+            <div class="aether-overlay" id="aetherOverlay">
+                <div class="overlay-content">
+                    <div class="scanner-line"></div>
+                    <i class="fas fa-shield-alt" style="font-size: 3rem; color: var(--accent); margin-bottom: 1rem;"></i>
+                    <h2>Aether Engine Navigation</h2>
+                    <p>Securing Connection • Rendering Viewport</p>
+                </div>
+            </div>
+            <!-- Canvas for Native Rust Rendering -->
+            <canvas id="aetherCanvas" style="display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; background: #121212;"></canvas>
+            <!-- Iframes injected here -->
+        </div>
+        
+        <!-- Context Menus -->
+        <div class="context-menu" id="tabContextMenu">
+            <div class="context-menu-item" id="ctxNewTab"><i class="fas fa-plus"></i> New Tab</div>
+            <div class="context-menu-item" id="ctxReloadTab"><i class="fas fa-redo"></i> Reload</div>
+            <div class="context-menu-item" id="ctxDuplicateTab"><i class="fas fa-copy"></i> Duplicate</div>
+            <div class="context-menu-separator"></div>
+            <div class="context-menu-item" id="ctxPinTab"><i class="fas fa-thumbtack"></i> Pin Tab</div>
+            <div class="context-menu-item" id="ctxMuteTab"><i class="fas fa-volume-mute"></i> Mute Site</div>
+            <div class="context-menu-separator"></div>
+            <div class="context-menu-item danger" id="ctxCloseTab"><i class="fas fa-times"></i> Close Tab</div>
+            <div class="context-menu-item" id="ctxCloseOtherTabs"><i class="fas fa-arrow-right-to-bracket"></i> Close Other Tabs</div>
+        </div>
+
+        <!-- Settings Panel -->
+        <div class="side-panel settings-panel" id="settingsPanel">
+            <div class="panel-header">
+                <h2>Browser Settings</h2>
+                <button class="close-btn" id="closeSettings"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="panel-content">
+                <div class="setting-group">
+                    <h3>Performance</h3>
+                    <div class="setting-item">
+                        <span>Rendering Mode</span>
+                        <div id="renderingModeBadge" class="mode-badge aether-mode">Aether Engine</div>
+                    </div>
+                    <div class="setting-item">
+                        <span>Hardware Acceleration</span>
+                        <label class="switch">
+                            <input type="checkbox" checked>
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span>Memory Saver</span>
+                        <label class="switch">
+                            <input type="checkbox">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
+                <div class="setting-group">
+                    <h3>Privacy & Security</h3>
+                    <div class="setting-item">
+                        <span>Aggressive Adblocking</span>
+                        <label class="switch">
+                            <input type="checkbox" checked>
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span>Block Third-Party Cookies</span>
+                        <label class="switch">
+                            <input type="checkbox" checked>
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span>Send "Do Not Track"</span>
+                        <label class="switch">
+                            <input type="checkbox">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
+                <div class="setting-group">
+                    <h3>Appearance</h3>
+                    <div class="setting-item">
+                        <span>Show Bookmarks Bar</span>
+                        <label class="switch">
+                            <input type="checkbox" id="toggleBookmarksBar" checked>
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span>Glassmorphism UI</span>
+                        <label class="switch">
+                            <input type="checkbox" checked>
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Downloads Panel -->
+        <div class="dropdown-panel" id="downloadsPanel">
+            <div class="panel-header">
+                <h3>Recent Downloads</h3>
+            </div>
+            <div class="panel-content empty">
+                <i class="fas fa-inbox empty-icon"></i>
+                <p>No recent downloads</p>
+            </div>
+        </div>
+
+        <!-- Extensions Panel -->
+        <div class="dropdown-panel" id="extensionsPanel">
+            <div class="panel-header">
+                <h3>Extensions</h3>
+            </div>
+            <div class="panel-content">
+                <div class="extension-item">
+                    <div class="ext-icon"><i class="fas fa-ad"></i></div>
+                    <div class="ext-info">
+                        <h4>uBlock Origin</h4>
+                        <span>Active</span>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox" checked>
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+                <div class="extension-item">
+                    <div class="ext-icon"><i class="fas fa-moon"></i></div>
+                    <div class="ext-info">
+                        <h4>Dark Reader</h4>
+                        <span>Active</span>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox" checked>
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+                <div class="extension-item">
+                    <div class="ext-icon"><i class="fas fa-language"></i></div>
+                    <div class="ext-info">
+                        <h4>Google Translate</h4>
+                        <span>Inactive</span>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox">
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Notifications Container -->
+        <div class="notifications-container" id="notificationsContainer"></div>
+
+    </div>
+
+    <script type="module" src="./main.js"></script>
+</body>
+</html>

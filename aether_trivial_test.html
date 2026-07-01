@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Aether Toy Engine - Trivial Bugs Verification</title>
+  <style>
+    body {
+      background-color: #121214;
+      color: #e0e0e6;
+      font-family: sans-serif;
+      padding: 20px;
+    }
+    
+    .card {
+      background-color: #1e1e24;
+      border: 1px solid #2d2d38;
+      border-radius: 8px;
+      padding: 15px;
+      margin-bottom: 20px;
+    }
+    
+    h1 {
+      color: #00e5ff;
+      border-bottom: 2px solid #00e5ff;
+      padding-bottom: 10px;
+    }
+    
+    h2 {
+      color: #64ffda;
+    }
+
+    /* Test Case A-04: CSS Comments */
+    .comment-card {
+      background-color: #4a148c /* deep purple */;
+      color: #ffffff /* white */;
+      /* inline rule comment */
+      width: 400px;
+      height: 80px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Aether Trivial Bug Verification Page</h1>
+  
+  <!-- A-04 CSS Comments Verification -->
+  <div class="card">
+    <h2>A-04: CSS Comment Discarding</h2>
+    <p>If CSS comment stripping is working, the box below will have a deep purple background, white text, and a height of 80px.</p>
+    <div class="comment-card">
+      CSS comment parsing works!
+    </div>
+  </div>
+
+  <!-- A-06 Inline Style !important Verification -->
+  <div class="card">
+    <h2>A-06: Inline Style !important Trim Bug</h2>
+    <p>All three blocks below have <code>display: none</code> with various spacing around <code>!important</code>. If the parser is working, they should all be invisible (hidden).</p>
+    
+    <div style="display: none!important; background-color: red; color: white; padding: 10px;">
+      FAIL: none!important (no space) did not hide.
+    </div>
+    
+    <div style="display: none !important; background-color: red; color: white; padding: 10px;">
+      FAIL: none !important (with space) did not hide.
+    </div>
+    
+    <div style="display: none ! important; background-color: red; color: white; padding: 10px;">
+      FAIL: none ! important (spaces around !) did not hide.
+    </div>
+    
+    <div style="background-color: #1b5e20; color: white; padding: 10px;">
+      SUCCESS: If you only see this green box and no red boxes above, A-06 is verified!
+    </div>
+  </div>
+
+  <!-- A-07 Image Aspect Ratio Verification -->
+  <div class="card">
+    <h2>A-07: Image Aspect Ratio Layout Scaling</h2>
+    <p>The image below is originally 200x100 (aspect ratio 2:1). Its container limits its width to 100px. If aspect ratio scaling works, its computed height should scale to 50px rather than stretching.</p>
+    <div style="width: 100px; border: 2px solid #ff1744;">
+      <img src="https://via.placeholder.com/200x100" width="200" height="100" />
+    </div>
+  </div>
+
+</body>
+</html>

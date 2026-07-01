@@ -1,0 +1,41 @@
+# Dependencies
+/node_modules/
+/dist/
+/dist-ssr/
+
+# Rust compiler artifacts
+/src-tauri/target/
+
+# Tauri/Rust local backups & zips
+/src-tauri/src.zip
+
+# IDEs and editors
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.lock-wscript
+
+# Local / private agent configurations
+.claude/
+
+# Operating System Files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+
+# Local environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local

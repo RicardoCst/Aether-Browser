@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<!-- saved from url=(0022)http://127.0.0.1:1430/ -->
+<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><script>// Copyright 2019-2024 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
+// taken from https://github.com/thedodd/trunk/blob/5c799dc35f1f1d8f8d3d30c8723cbb761a9b6a08/src/autoreload.js
+
+;(function () {
+  const reload_url = 'ws://127.0.0.1:1430/__tauri_cli'
+  const url = reload_url ? reload_url : window.location.href
+  const poll_interval = 5000
+  const reload_upon_connect = () => {
+    window.setTimeout(() => {
+      // when we successfully reconnect, we'll force a
+      // reload (since we presumably lost connection to
+      // tauri-cli due to it being killed)
+      const ws = new WebSocket(url)
+      ws.onopen = () => window.location.reload()
+      ws.onclose = reload_upon_connect
+    }, poll_interval)
+  }
+
+  const ws = new WebSocket(url)
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data)
+    if (msg.reload) {
+      window.location.reload()
+    }
+  }
+  ws.onclose = reload_upon_connect
+})()
+</script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aether Browser Shell Mockup</title>
+    <link rel="stylesheet" href="./Motherfucking WebsiteViaAether_files/styles.css">
+    <link href="./Motherfucking WebsiteViaAether_files/css2" rel="stylesheet">
+    <link rel="stylesheet" href="./Motherfucking WebsiteViaAether_files/all.min.css">
+</head>
+<body>
+    <div class="browser-window">
+        <!-- Title Bar / Tabs / Controls -->
+        <div class="top-chrome">
+            <div class="title-bar">
+                <div class="window-controls">
+                    <div class="control red"></div>
+                    <div class="control yellow"></div>
+                    <div class="control green"></div>
+                </div>
+                
+                <div class="tabs-container" id="tabsContainer"><div class="tab active" data-id="tab-0">
+            <div class="tab-icon"><i class="fas fa-globe"></i></div>
+            <div class="tab-title">motherfuckingwebsite.com</div>
+            <div class="tab-close" title="Close"><i class="fas fa-times"></i></div>
+        </div></div>
+                <button class="new-tab-btn" id="newTabBtn" title="New Tab">
+                    <i class="fas fa-plus"></i>
+                </button>
+            </div>
+
+            <div class="toolbar">
+                <div class="nav-controls">
+                    <button class="nav-btn" id="backBtn" title="Go Back"><i class="fas fa-arrow-left"></i></button>
+                    <button class="nav-btn" id="forwardBtn" disabled="" title="Go Forward"><i class="fas fa-arrow-right"></i></button>
+                    <button class="nav-btn" id="reloadBtn" title="Reload"><i class="fas fa-redo-alt"></i></button>
+                    <button class="nav-btn" id="homeBtn" title="Home"><i class="fas fa-home"></i></button>
+                </div>
+
+                <div class="address-bar-container">
+                    <div class="security-indicator" id="securityIndicator"><i class="fas fa-lock"></i></div>
+                    <div class="protocol-badge" id="protocolBadge" style="color: rgb(74, 222, 128);">https://</div>
+                    <input type="text" class="address-input" id="addressInput" value="" placeholder="Search or enter web address">
+                    <button class="bookmark-btn" id="bookmarkBtn" title="Bookmark this page"><i class="far fa-star"></i></button>
+                </div>
+
+                <div class="engine-toggle" id="engineToggle" title="Switch Rendering Engine">
+                    <div class="engine-indicator aether active">
+                        <i class="fas fa-bolt"></i> Aether
+                    </div>
+                    <div class="engine-indicator chromium">
+                        <i class="fab fa-chrome"></i> Fallback
+                    </div>
+                </div>
+
+                <div class="profile-controls">
+                    <button class="action-btn" title="Downloads" id="downloadsBtn"><i class="fas fa-download"></i></button>
+                    <button class="action-btn" title="Extensions" id="extensionsBtn"><i class="fas fa-puzzle-piece"></i></button>
+                    <div class="status-badge" title="RAM Cache Active">
+                        <i class="fas fa-memory"></i>
+                    </div>
+                    <button class="menu-btn" id="menuBtn"><i class="fas fa-ellipsis-v"></i></button>
+                </div>
+            </div>
+
+            <!-- Bookmarks Bar -->
+            <div class="bookmarks-bar" id="bookmarksBar"><a href="http://127.0.0.1:1430/#" class="bookmark-item"><i class="fab fa-github fas"></i> GitHub</a><a href="http://127.0.0.1:1430/#" class="bookmark-item"><i class="fab fa-youtube fas"></i> YouTube</a><a href="http://127.0.0.1:1430/#" class="bookmark-item"><i class="fab fa-reddit-alien fas"></i> Reddit</a><a href="http://127.0.0.1:1430/#" class="bookmark-item"><i class="fab fa-figma fas"></i> Figma</a></div>
+        </div>
+
+        <!-- Viewport -->
+        <div class="viewport-container" id="viewportContainer">
+            <!-- Simulated Aether Overlay -->
+            <div class="aether-overlay" id="aetherOverlay">
+                <div class="overlay-content">
+                    <div class="scanner-line"></div>
+                    <i class="fas fa-shield-alt" style="font-size: 3rem; color: var(--accent); margin-bottom: 1rem;"></i>
+                    <h2>Aether Engine Navigation</h2>
+                    <p>Securing Connection • Rendering Viewport</p>
+                </div>
+            </div>
+            <!-- Canvas for Native Rust Rendering -->
+            <canvas id="aetherCanvas" style="display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; background: #121212;"></canvas>
+            <!-- Iframes injected here -->
+        <iframe id="iframe-tab-0" class="active" style="display: none;" src="./Motherfucking WebsiteViaAether_files/saved_resource.html"></iframe><div id="aetherSvgViewport" style="position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; overflow: auto; background: rgb(255, 255, 255); z-index: 10; display: block;"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="2230.4001" viewBox="0 0 800 2230.4001" style="background: rgb(255, 255, 255); font-family: sans-serif; width: 100%; height: auto; display: block;">
+  <text x="10.0" y="122.0" font-size="32.0" font-weight="bold" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">This is a</tspan>
+    <tspan x="10.0" dy="44.8">motherfucking</tspan>
+    <tspan x="10.0" dy="44.8">website.</tspan>
+  </text>
+  <text x="10.0" y="266.4" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">And it's fucking</tspan>
+    <tspan x="10.0" dy="19.6">perfect.</tspan>
+  </text>
+  <text x="10.0" y="340.0" font-size="24.0" font-weight="bold" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">Seriously, what the fuck</tspan>
+    <tspan x="10.0" dy="33.6">else do you want?</tspan>
+  </text>
+  <text x="10.0" y="423.2" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">You probably build websites and think your shit is special. You think your 13 megabyte parallax-ative home</tspan>
+    <tspan x="10.0" dy="19.6">page is going to get you some fucking Awwward banner you can glue to the top corner of your site. You think</tspan>
+    <tspan x="10.0" dy="19.6">your 40-pound jQuery file and 83 polyfills give IE7 a boner because it finally has box-shadow. Wrong,</tspan>
+    <tspan x="10.0" dy="19.6">motherfucker. Let me describe your perfect-ass website:</tspan>
+  </text>
+  <text x="10.0" y="547.6" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">Shit's lightweight and loads</tspan>
+    <tspan x="10.0" dy="19.6">fast</tspan>
+  </text>
+  <text x="10.0" y="585.2" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">Fits on all your shitty</tspan>
+    <tspan x="10.0" dy="19.6">screens</tspan>
+  </text>
+  <text x="10.0" y="622.8" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">Looks the same in all your shitty</tspan>
+    <tspan x="10.0" dy="19.6">browsers</tspan>
+  </text>
+  <text x="10.0" y="660.4" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">The motherfucker's accessible to every asshole that visits your</tspan>
+    <tspan x="10.0" dy="19.6">site</tspan>
+  </text>
+  <text x="10.0" y="698.0" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">Shit's legible and gets your fucking point across (if you had one instead of just 5mb pics of hipsters</tspan>
+    <tspan x="10.0" dy="19.6">drinking coffee)</tspan>
+  </text>
+  <text x="10.0" y="783.2" font-size="18.0" font-weight="bold" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">Well guess what,</tspan>
+    <tspan x="10.0" dy="25.2">motherfucker:</tspan>
+  </text>
+  <text x="10.0" y="853.6" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">You. Are. Over-designing. Look at this shit. It's a motherfucking website. Why the fuck do you need to</tspan>
+    <tspan x="10.0" dy="19.6">animate a fucking trendy-ass banner flag when I hover over that useless piece of shit? You spent hours on</tspan>
+    <tspan x="10.0" dy="19.6">it and added 80 kilobytes to your fucking site, and some motherfucker jabbing at it on their iPad with fat</tspan>
+    <tspan x="10.0" dy="19.6">sausage fingers will never see that shit. Not to mention blind people will never see that shit, but they</tspan>
+    <tspan x="10.0" dy="19.6">don't see any of your shitty shit.</tspan>
+  </text>
+  <text x="10.0" y="979.6" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">You never knew it, but this is your perfect website. Here's</tspan>
+    <tspan x="10.0" dy="19.6">why.</tspan>
+  </text>
+  <text x="10.0" y="1045.2" font-size="24.0" font-weight="bold" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">It's fucking</tspan>
+    <tspan x="10.0" dy="33.6">lightweight</tspan>
+  </text>
+  <text x="10.0" y="1128.4" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">This entire page weighs less than the gradient-meshed facebook logo on your fucking Wordpress site. Did you</tspan>
+    <tspan x="10.0" dy="19.6">seriously load 100kb of jQuery UI just so you could animate the fucking background color of a div? You</tspan>
+    <tspan x="10.0" dy="19.6">loaded all 7 fontfaces of a shitty webfont just so you could say "Hi." at 100px height at the beginning of</tspan>
+    <tspan x="10.0" dy="19.6">your site? You piece of shit.</tspan>
+  </text>
+  <text x="10.0" y="1252.8" font-size="24.0" font-weight="bold" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">It's</tspan>
+    <tspan x="10.0" dy="33.6">responsive</tspan>
+  </text>
+  <text x="10.0" y="1336.0" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">You dumbass. You thought you needed media queries to be responsive, but no. Responsive means that it</tspan>
+    <tspan x="10.0" dy="19.6">responds to whatever motherfucking screensize it's viewed on. This site doesn't care if you're on an iMac</tspan>
+    <tspan x="10.0" dy="19.6">or a motherfucking Tamagotchi.</tspan>
+  </text>
+  <text x="10.0" y="1440.8" font-size="24.0" font-weight="bold" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">It</tspan>
+    <tspan x="10.0" dy="33.6">fucking</tspan>
+    <tspan x="10.0" dy="33.6">works</tspan>
+  </text>
+  <text x="10.0" y="1524.0" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">Look at this shit. You can read it ... that is, if you can read, motherfucker. It makes sense. It has</tspan>
+    <tspan x="10.0" dy="19.6">motherfucking hierarchy. It's using HTML5 tags so you and your bitch-ass browser know what the fuck's in</tspan>
+    <tspan x="10.0" dy="19.6">this fucking site. That's semantics, motherfucker.</tspan>
+  </text>
+  <text x="10.0" y="1610.8" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">It has content on the fucking screen. Your site has three bylines and link to your dribbble account, but</tspan>
+    <tspan x="10.0" dy="19.6">you spread it over 7 full screens and make me click some bobbing button to show me how cool the jQuery</tspan>
+    <tspan x="10.0" dy="19.6">ScrollTo plugin is.</tspan>
+  </text>
+  <text x="10.0" y="1697.6" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">Cross-browser compatibility? Load this motherfucker in IE6. I fucking dare</tspan>
+    <tspan x="10.0" dy="19.6">you.</tspan>
+  </text>
+  <text x="10.0" y="1763.2" font-size="24.0" font-weight="bold" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">This is a website. Look at it.</tspan>
+    <tspan x="10.0" dy="33.6">You've never seen one before.</tspan>
+  </text>
+  <text x="10.0" y="1846.4" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">Like the man who's never grown out his beard has no idea what his true natural state is, you have no</tspan>
+    <tspan x="10.0" dy="19.6">fucking idea what a website is. All you have ever seen are shitty skeuomorphic bastardizations of what</tspan>
+    <tspan x="10.0" dy="19.6">should be text communicating a fucking message. This is a real, naked website. Look at it. It's fucking</tspan>
+    <tspan x="10.0" dy="19.6">beautiful.</tspan>
+  </text>
+  <text x="10.0" y="1943.2" font-size="18.0" font-weight="bold" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">Yes, this is fucking satire,</tspan>
+    <tspan x="10.0" dy="25.2">you fuck</tspan>
+  </text>
+  <text x="10.0" y="2013.6" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">I'm not actually saying your shitty site should look like this. What I'm saying is that all the problems we</tspan>
+    <tspan x="10.0" dy="19.6">have with websites are</tspan>
+  </text>
+  <text x="10.0" y="2052.8" font-size="14.0" font-weight="bold" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">ones we create</tspan>
+    <tspan x="10.0" dy="19.6">ourselves</tspan>
+  </text>
+  <text x="10.0" y="2072.4" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">. Websites aren't broken by default, they are functional, high-performing, and accessible. You break them.</tspan>
+    <tspan x="10.0" dy="19.6">You son-of-a-bitch.</tspan>
+  </text>
+  <text x="10.0" y="2139.6" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">"Good design is as little design as</tspan>
+    <tspan x="10.0" dy="19.6">possible."</tspan>
+  </text>
+  <text x="10.0" y="2159.2" font-size="14.0" font-weight="normal" fill="rgb(20,20,20)" fill-opacity="1.000">
+    <tspan x="10.0" dy="0.0">- some German</tspan>
+    <tspan x="10.0" dy="19.6">motherfucker</tspan>
+  </text>
+</svg>
+</div></div>
+        
+        <!-- Context Menus -->
+        <div class="context-menu" id="tabContextMenu">
+            <div class="context-menu-item" id="ctxNewTab"><i class="fas fa-plus"></i> New Tab</div>
+            <div class="context-menu-item" id="ctxReloadTab"><i class="fas fa-redo"></i> Reload</div>
+            <div class="context-menu-item" id="ctxDuplicateTab"><i class="fas fa-copy"></i> Duplicate</div>
+            <div class="context-menu-separator"></div>
+            <div class="context-menu-item" id="ctxPinTab"><i class="fas fa-thumbtack"></i> Pin Tab</div>
+            <div class="context-menu-item" id="ctxMuteTab"><i class="fas fa-volume-mute"></i> Mute Site</div>
+            <div class="context-menu-separator"></div>
+            <div class="context-menu-item danger" id="ctxCloseTab"><i class="fas fa-times"></i> Close Tab</div>
+            <div class="context-menu-item" id="ctxCloseOtherTabs"><i class="fas fa-arrow-right-to-bracket"></i> Close Other Tabs</div>
+        </div>
+
+        <!-- Settings Panel -->
+        <div class="side-panel settings-panel" id="settingsPanel">
+            <div class="panel-header">
+                <h2>Browser Settings</h2>
+                <button class="close-btn" id="closeSettings"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="panel-content">
+                <div class="setting-group">
+                    <h3>Performance</h3>
+                    <div class="setting-item">
+                        <span>Rendering Mode</span>
+                        <div id="renderingModeBadge" class="mode-badge aether-mode">Aether Engine</div>
+                    </div>
+                    <div class="setting-item">
+                        <span>Hardware Acceleration</span>
+                        <label class="switch">
+                            <input type="checkbox" checked="">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span>Memory Saver</span>
+                        <label class="switch">
+                            <input type="checkbox">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
+                <div class="setting-group">
+                    <h3>Privacy &amp; Security</h3>
+                    <div class="setting-item">
+                        <span>Aggressive Adblocking</span>
+                        <label class="switch">
+                            <input type="checkbox" checked="">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span>Block Third-Party Cookies</span>
+                        <label class="switch">
+                            <input type="checkbox" checked="">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span>Send "Do Not Track"</span>
+                        <label class="switch">
+                            <input type="checkbox">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
+                <div class="setting-group">
+                    <h3>Appearance</h3>
+                    <div class="setting-item">
+                        <span>Show Bookmarks Bar</span>
+                        <label class="switch">
+                            <input type="checkbox" id="toggleBookmarksBar" checked="">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span>Glassmorphism UI</span>
+                        <label class="switch">
+                            <input type="checkbox" checked="">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Downloads Panel -->
+        <div class="dropdown-panel" id="downloadsPanel">
+            <div class="panel-header">
+                <h3>Recent Downloads</h3>
+            </div>
+            <div class="panel-content empty">
+                <i class="fas fa-inbox empty-icon"></i>
+                <p>No recent downloads</p>
+            </div>
+        </div>
+
+        <!-- Extensions Panel -->
+        <div class="dropdown-panel" id="extensionsPanel">
+            <div class="panel-header">
+                <h3>Extensions</h3>
+            </div>
+            <div class="panel-content">
+                <div class="extension-item">
+                    <div class="ext-icon"><i class="fas fa-ad"></i></div>
+                    <div class="ext-info">
+                        <h4>uBlock Origin</h4>
+                        <span>Active</span>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox" checked="">
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+                <div class="extension-item">
+                    <div class="ext-icon"><i class="fas fa-moon"></i></div>
+                    <div class="ext-info">
+                        <h4>Dark Reader</h4>
+                        <span>Active</span>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox" checked="">
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+                <div class="extension-item">
+                    <div class="ext-icon"><i class="fas fa-language"></i></div>
+                    <div class="ext-info">
+                        <h4>Google Translate</h4>
+                        <span>Inactive</span>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox">
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Notifications Container -->
+        <div class="notifications-container" id="notificationsContainer"></div>
+
+    </div>
+
+    <script type="module" src="./Motherfucking WebsiteViaAether_files/main.js.download"></script>
+
+
+</body></html>

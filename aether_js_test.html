@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Aether JS Engine Test</title>
+  <style>
+    body {
+      background-color: #0d1117;
+      color: #c9d1d9;
+      font-family: sans-serif;
+      padding: 24px;
+    }
+
+    h1 {
+      color: #58a6ff;
+      border-bottom: 2px solid #21262d;
+      padding-bottom: 12px;
+    }
+
+    .card {
+      background-color: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 16px 20px;
+      margin-bottom: 16px;
+    }
+
+    .card h2 {
+      color: #3fb950;
+      margin-top: 0;
+    }
+
+    .result-box {
+      padding: 12px 16px;
+      margin-top: 8px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Aether JavaScript Engine — Live Test</h1>
+
+  <!-- Test 1: textContent mutation -->
+  <div class="card">
+    <h2>Test 1: textContent Mutation</h2>
+    <p>The text below should be changed from "Original Text" to "Hello from JavaScript!"</p>
+    <div id="greeting" class="result-box" style="background-color: #1f2937; color: #f0f6fc;">
+      Original Text
+    </div>
+  </div>
+
+  <!-- Test 2: Style mutations -->
+  <div class="card">
+    <h2>Test 2: Style Mutation</h2>
+    <p>The box below should have a purple background with white text (set by JS).</p>
+    <div id="styled-box" class="result-box" style="width: 400px; height: 60px; background-color: #1f2937; color: #8b949e;">
+      Style me with JavaScript
+    </div>
+  </div>
+
+  <!-- Test 3: Read-after-write consistency -->
+  <div class="card">
+    <h2>Test 3: Read-After-Write (Option A)</h2>
+    <p>The box below tests that setters are reflected by getters immediately.</p>
+    <div id="echo-box" class="result-box" style="background-color: #1f2937; color: #f0f6fc;">
+      Waiting for JS...
+    </div>
+  </div>
+
+  <!-- Test 4: Multiple scripts -->
+  <div class="card">
+    <h2>Test 4: Multiple Scripts + Attribute</h2>
+    <p>The box below should show "Modified by script 2" and have a data-status="complete" attribute applied.</p>
+    <div id="multi-box" class="result-box" style="background-color: #1f2937; color: #f0f6fc;">
+      Untouched
+    </div>
+  </div>
+
+  <!-- Test 5: Error resilience -->
+  <div class="card">
+    <h2>Test 5: Error Resilience</h2>
+    <p>A deliberate JS error occurs in the script below, but it should NOT prevent the next script from running.</p>
+    <div id="error-survivor" class="result-box" style="background-color: #1f2937; color: #f0f6fc;">
+      Should still change
+    </div>
+  </div>
+
+  <!-- Script 1: Basic mutations -->
+  <script>
+    console.log("Aether JS engine is alive!");
+
+    // Test 1: textContent
+    var greeting = document.getElementById("greeting");
+    greeting.textContent = "Hello from JavaScript!";
+
+    // Test 2: style mutations
+    var box = document.getElementById("styled-box");
+    box.style.backgroundColor = "#4a148c";
+    box.style.color = "white";
+    box.textContent = "Styled by JavaScript!";
+
+    // Test 3: read-after-write
+    var echo = document.getElementById("echo-box");
+    echo.textContent = "Written by JS";
+    var readBack = echo.textContent;
+    echo.textContent = "Read back: " + readBack;
+  </script>
+
+  <!-- Script 2: Multi-script + attributes -->
+  <script>
+    var multi = document.getElementById("multi-box");
+    multi.textContent = "Modified by script 2";
+    multi.setAttribute("data-status", "complete");
+    multi.style.borderLeft = "4px solid #3fb950";
+  </script>
+
+  <!-- Script 3: Deliberate error + recovery -->
+  <script>
+    undeclaredFunction();
+  </script>
+
+  <!-- Script 4: Runs after the error above -->
+  <script>
+    var survivor = document.getElementById("error-survivor");
+    survivor.textContent = "I survived the error above!";
+    survivor.style.backgroundColor = "#1b4332";
+    survivor.style.color = "#6ee7b7";
+    console.log("Post-error script executed successfully.");
+  </script>
+
+</body>
+</html>
