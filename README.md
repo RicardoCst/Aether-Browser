@@ -42,7 +42,7 @@ Aether is split into a **Rust-based backend** powered by Tauri and a **vanilla H
 
 ### 1. Custom HTTP Proxy & Protocol (`aether://`)
 The application registers a custom `aether://` protocol handler in [main.rs](file:///src-tauri/src/main.rs), which proxies target web requests through `reqwest` and features:
-* **Built-in Ad Blocker**: Employs a radix-trie domain filter ([adblock.rs](file:///src-tauri/src/adblock.rs)) to efficiently drop advertising and tracking requests before they reach the network.
+* **Built-in Ad Blocker Framework**: Employs a radix-trie domain filter ([adblock.rs](file:///src-tauri/src/adblock.rs)) to efficiently drop advertising and tracking requests before they reach the network (currently populated with dummy rules for testing).
 * **RAM Cache**: Minimizes network traffic and loading latency by storing response bodies in an in-memory cache ([cache.rs](file:///src-tauri/src/cache.rs)).
 * **Dark Mode Injector**: Dynamically scans HTML response streams and injects CSS declarations to force dark backgrounds and white text.
 
@@ -81,7 +81,15 @@ The native rendering pipeline processes a request end-to-end:
 │   │   │   ├── js.rs             # Boa engine runner and script mutation capture
 │   │   │   ├── layout.rs         # Box models, block flow, and flex layouts
 │   │   │   ├── paint.rs          # Paint command generators
-│   │   │   └── svg_backend.rs    # SVG XML creation and escaping
+│   │   │   ├── svg_backend.rs    # SVG XML creation and escaping
+│   │   │   ├── ipc.rs            # Tauri IPC, thread leasing, and render timeouts
+│   │   │   ├── pipeline.rs       # End-to-end DOM/JS/CSS rendering orchestration
+│   │   │   ├── resource_loader.rs # Network fetching for subresources (CSS, images)
+│   │   │   ├── serialize.rs      # Layout tree serialization to JSON
+│   │   │   ├── url_resolver.rs   # Relative URL resolution and rebasing
+│   │   │   ├── fallback.rs       # Static error/fallback page generation
+│   │   │   ├── limits.rs         # Rendering engine bounds and limits
+│   │   │   └── mod.rs            # Module exports
 │   │   ├── adblock.rs            # Radix-trie tracker/ad-blocking utility
 │   │   ├── cache.rs              # RAM caching mechanisms
 │   │   └── main.rs               # Custom scheme server and Tauri bootstrap
