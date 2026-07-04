@@ -4,7 +4,92 @@
 use crate::toy_engine::html::{Node, NodeType};
 use crate::toy_engine::limits::{MAX_CSS_BYTES, MAX_IMPORT_DEPTH};
 use crate::toy_engine::url_resolver::rebase_css_urls;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+const CACHE_TTL: Duration = Duration::from_secs(60);
+const TEXT_CACHE_ENTRIES: usize = 8;
+const IMAGE_CACHE_ENTRIES: usize = 16;
+
+type TextCache = VecDeque<(String, String, Instant)>;
+type ImageCache = VecDeque<(String, String, Vec<u8>, Instant)>;
+static TEXT_CACHE: OnceLock<Mutex<TextCache>> = OnceLock::new();
+static IMAGE_CACHE: OnceLock<Mutex<ImageCache>> = OnceLock::new();
+
+fn cached_text(url: &str, max_bytes: usize) -> Option<String> {
+    let mut cache = TEXT_CACHE.get_or_init(Default::default).lock().ok()?;
+    cache.retain(|(_, _, inserted)| inserted.elapsed() <= CACHE_TTL);
+    cache
+        .iter()
+        .find(|(cached_url, text, _)| cached_url == url && text.len() <= max_bytes)
+        .map(|(_, text, _)| text.clone())
+}
+
+fn cache_text(url: &str, text: &str) {
+    if let Ok(mut cache) = TEXT_CACHE.get_or_init(Default::default).lock() {
+        cache.retain(|(cached_url, _, _)| cached_url != url);
+        cache.push_back((url.into(), text.into(), Instant::now()));
+        while cache.len() > TEXT_CACHE_ENTRIES {
+            cache.pop_front();
+        }
+    }
+}
+
+fn cached_image(url: &str, max_bytes: usize) -> Option<(String, Vec<u8>)> {
+    let mut cache = IMAGE_CACHE.get_or_init(Default::default).lock().ok()?;
+    cache.retain(|(_, _, _, inserted)| inserted.elapsed() <= CACHE_TTL);
+    cache
+        .iter()
+        .find(|(cached_url, _, bytes, _)| cached_url == url && bytes.len() <= max_bytes)
+        .map(|(_, mime, bytes, _)| (mime.clone(), bytes.clone()))
+}
+
+fn cache_image(url: &str, mime: &str, bytes: &[u8]) {
+    if let Ok(mut cache) = IMAGE_CACHE.get_or_init(Default::default).lock() {
+        cache.retain(|(cached_url, _, _, _)| cached_url != url);
+        cache.push_back((url.into(), mime.into(), bytes.into(), Instant::now()));
+        while cache.len() > IMAGE_CACHE_ENTRIES {
+            cache.pop_front();
+        }
+    }
+}
+
+/// HTML link-type values are an ASCII-whitespace separated token list, not a
+/// single keyword. Browsers therefore accept values such as
+/// `rel="preload stylesheet"` and mixed casing.
+pub(crate) fn rel_contains(rel: &str, wanted: &str) -> bool {
+    rel.split_ascii_whitespace()
+        .any(|token| token.eq_ignore_ascii_case(wanted))
+}
+
+fn decode_text_bytes(bytes: Vec<u8>, content_type: &str, url: &str) -> Result<String, String> {
+    let header_label = content_type
+        .split(';')
+        .skip(1)
+        .find_map(|part| part.trim().strip_prefix("charset="))
+        .map(|value| value.trim_matches(['\"', '\'']).as_bytes().to_vec());
+    // HTML permits an early <meta charset> declaration when the response
+    // header omits one. Keep the sniff bounded to the first 1024 bytes.
+    let sniff = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]).to_ascii_lowercase();
+    let meta_label = sniff.find("charset=").and_then(|start| {
+        let rest = sniff[start + "charset=".len()..].trim_start_matches([' ', '\"', '\'']);
+        let end = rest
+            .find(|ch: char| ch.is_ascii_whitespace() || matches!(ch, '\"' | '\'' | '>' | ';'))
+            .unwrap_or(rest.len());
+        (!rest[..end].is_empty()).then(|| rest.as_bytes()[..end].to_vec())
+    });
+    let encoding = header_label
+        .as_deref()
+        .or(meta_label.as_deref())
+        .and_then(encoding_rs::Encoding::for_label)
+        .unwrap_or(encoding_rs::UTF_8);
+    let (decoded, _, had_errors) = encoding.decode(&bytes);
+    if had_errors && encoding == encoding_rs::UTF_8 {
+        return Err(format!("Response from {} contains invalid UTF-8", url));
+    }
+    Ok(decoded.into_owned())
+}
 
 /// Build a reqwest client pre-loaded with browser-like navigation headers so
 /// servers return the same server-rendered HTML a real browser would receive.
@@ -42,6 +127,9 @@ pub(crate) async fn fetch_bounded_text(
     max_bytes: usize,
     accepted_types: &[&str],
 ) -> Result<String, String> {
+    if let Some(text) = cached_text(url, max_bytes) {
+        return Ok(text);
+    }
     let accept = if accepted_types.iter().any(|kind| kind.contains("html")) {
         "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
     } else {
@@ -78,18 +166,21 @@ pub(crate) async fn fetch_bounded_text(
             return Err(format!("Response from {} exceeds {} bytes", url, max_bytes));
         }
     }
-    if let Some(content_type) = response.headers().get(reqwest::header::CONTENT_TYPE) {
-        let content_type = content_type
-            .to_str()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !content_type.is_empty() {
+        let checked_type = content_type.as_str();
         if !accepted_types
             .iter()
-            .any(|kind| content_type.contains(kind))
+            .any(|kind| checked_type.contains(kind))
         {
             return Err(format!(
                 "Unsupported content type '{}' for {}",
-                content_type, url
+                checked_type, url
             ));
         }
     }
@@ -101,15 +192,63 @@ pub(crate) async fn fetch_bounded_text(
         }
         bytes.extend_from_slice(&chunk);
     }
-    String::from_utf8(bytes).map_err(|e| format!("Response from {} is not UTF-8: {}", url, e))
+    let text = decode_text_bytes(bytes, &content_type, url)?;
+    cache_text(url, &text);
+    Ok(text)
 }
 
-/// Fetch a raster image with a byte cap, rejecting SVG and non-image types.
+const MAX_SVG_EDGE: u32 = 4096;
+const MAX_SVG_PIXELS: u64 = 16_000_000;
+
+/// Parse an SVG into a deliberately non-executable tree and rasterize it before
+/// it can enter Aether's output document. `from_data_nested` disables linked
+/// image loading; disabling usvg's default features also leaves text/font
+/// resolution unavailable to untrusted image documents.
+fn rasterize_svg_image(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let lexical = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+    if lexical.contains("<!doctype") || lexical.contains("<!entity") {
+        return Err("SVG contains a DTD or entity declaration".into());
+    }
+
+    let options = usvg::Options::default();
+    let tree = usvg::Tree::from_data_nested(bytes, &options)
+        .map_err(|error| format!("Invalid SVG: {error}"))?;
+    let size = tree.size();
+    let width = size.width().ceil() as u32;
+    let height = size.height().ceil() as u32;
+    if width == 0
+        || height == 0
+        || width > MAX_SVG_EDGE
+        || height > MAX_SVG_EDGE
+        || u64::from(width) * u64::from(height) > MAX_SVG_PIXELS
+    {
+        return Err(format!(
+            "SVG dimensions {width}x{height} exceed render limits"
+        ));
+    }
+
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
+        .ok_or_else(|| "Unable to allocate SVG raster surface".to_string())?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
+    pixmap
+        .encode_png()
+        .map_err(|error| format!("Unable to encode rasterized SVG: {error}"))
+}
+
+/// Fetch a bounded image. SVG source is parsed and rasterized; untrusted XML is
+/// never embedded into Aether's output SVG.
 pub(crate) async fn fetch_bounded_image(
     client: &reqwest::Client,
     url: &str,
     max_bytes: usize,
 ) -> Result<(String, Vec<u8>), String> {
+    if let Some(image) = cached_image(url, max_bytes) {
+        return Ok(image);
+    }
     let mut response = client.get(url).send().await.map_err(|e| e.to_string())?;
     if !response.status().is_success() {
         return Err(format!("HTTP {} for {}", response.status(), url));
@@ -128,7 +267,7 @@ pub(crate) async fn fetch_bounded_image(
         .unwrap_or_default()
         .trim()
         .to_ascii_lowercase();
-    if !mime.starts_with("image/") || mime == "image/svg+xml" {
+    if !mime.starts_with("image/") {
         return Err(format!("Unsupported image content type '{}'", mime));
     }
     let mut bytes = Vec::new();
@@ -138,6 +277,12 @@ pub(crate) async fn fetch_bounded_image(
         }
         bytes.extend_from_slice(&chunk);
     }
+    let (mime, bytes) = if mime == "image/svg+xml" {
+        ("image/png".to_string(), rasterize_svg_image(&bytes)?)
+    } else {
+        (mime, bytes)
+    };
+    cache_image(url, &mime, &bytes);
     Ok((mime, bytes))
 }
 
@@ -165,7 +310,7 @@ fn collect_remote_stylesheet_urls(node: &Node, document_url: &str, urls: &mut Ve
             let is_stylesheet = elem
                 .attributes
                 .get("rel")
-                .map(|r| r.eq_ignore_ascii_case("stylesheet"))
+                .map(|r| rel_contains(r, "stylesheet"))
                 .unwrap_or(false);
             if is_stylesheet {
                 if let Some(href) = elem.attributes.get("href") {
@@ -231,6 +376,29 @@ pub(crate) fn extract_css_imports(css: &str, base_url: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Collect absolute HTTP(S) resources referenced by CSS `url(...)` values.
+/// Import URLs are harmless here: the image fetcher's MIME check rejects CSS.
+pub(crate) fn extract_css_resource_urls(css: &str) -> Vec<String> {
+    let lower = css.to_ascii_lowercase();
+    let mut cursor = 0;
+    let mut urls = Vec::new();
+    while let Some(relative) = lower[cursor..].find("url(") {
+        let start = cursor + relative + 4;
+        let Some(relative_end) = css[start..].find(')') else {
+            break;
+        };
+        let end = start + relative_end;
+        let value = css[start..end].trim().trim_matches(['\"', '\'']);
+        if value.starts_with("http://") || value.starts_with("https://") {
+            urls.push(value.to_string());
+        }
+        cursor = end + 1;
+    }
+    urls.sort();
+    urls.dedup();
+    urls
 }
 
 /// Depth/count budget shared across a recursive `@import` expansion.
@@ -311,5 +479,130 @@ pub(crate) fn replace_image_urls(node: &mut Node, replacements: &HashMap<String,
     }
     for child in &mut node.children {
         replace_image_urls(child, replacements);
+    }
+}
+
+/// Attach decoded intrinsic dimensions to images that do not already provide
+/// HTML width/height attributes. Layout already understands those attributes,
+/// so this preserves aspect ratio without coupling the loader to layout types.
+pub(crate) fn apply_image_dimensions(node: &mut Node, dimensions: &HashMap<String, (u32, u32)>) {
+    if let NodeType::Element(element) = &mut node.node_type {
+        if element.tag_name.eq_ignore_ascii_case("img") {
+            if let Some((width, height)) = element
+                .attributes
+                .get("src")
+                .and_then(|src| dimensions.get(src))
+            {
+                element
+                    .attributes
+                    .entry("width".into())
+                    .or_insert_with(|| width.to_string());
+                element
+                    .attributes
+                    .entry("height".into())
+                    .or_insert_with(|| height.to_string());
+            }
+        }
+    }
+    for child in &mut node.children {
+        apply_image_dimensions(child, dimensions);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_image_dimensions, decode_text_bytes, rasterize_svg_image, rel_contains};
+    use crate::toy_engine::html::{parse_html, NodeType};
+    use std::collections::HashMap;
+
+    #[test]
+    fn stylesheet_rel_is_a_case_insensitive_token_list() {
+        assert!(rel_contains("preload StyleSheet alternate", "stylesheet"));
+        assert!(!rel_contains("mystylesheet", "stylesheet"));
+    }
+
+    #[test]
+    fn decodes_legacy_charset_from_header() {
+        let decoded = decode_text_bytes(
+            vec![b'c', b'a', b'f', 0xE9],
+            "text/html; charset=windows-1252",
+            "https://example.test",
+        )
+        .unwrap();
+        assert_eq!(decoded, "café");
+    }
+
+    #[test]
+    fn sniffs_early_meta_charset() {
+        let decoded = decode_text_bytes(
+            b"<meta charset=windows-1252><p>caf\xe9</p>".to_vec(),
+            "text/html",
+            "https://example.test",
+        )
+        .unwrap();
+        assert!(decoded.contains("café"));
+    }
+
+    #[test]
+    fn adds_intrinsic_image_dimensions_without_overwriting_author_values() {
+        let mut root = parse_html("<img src='https://example.test/a.png' width='50'>".into());
+        let dimensions = HashMap::from([("https://example.test/a.png".into(), (640, 480))]);
+        apply_image_dimensions(&mut root, &dimensions);
+        fn image(
+            node: &crate::toy_engine::html::Node,
+        ) -> Option<&crate::toy_engine::html::ElementData> {
+            if let NodeType::Element(element) = &node.node_type {
+                if element.tag_name == "img" {
+                    return Some(element);
+                }
+            }
+            node.children.iter().find_map(image)
+        }
+        let image = image(&root).unwrap();
+        assert_eq!(
+            image.attributes.get("width").map(String::as_str),
+            Some("50")
+        );
+        assert_eq!(
+            image.attributes.get("height").map(String::as_str),
+            Some("480")
+        );
+    }
+
+    #[test]
+    fn svg_images_are_parsed_and_rasterized_with_intrinsic_dimensions() {
+        let png = rasterize_svg_image(
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" viewBox="0 0 8 4"><path fill="#fff" d="M0 0h8v4z"/></svg>"##,
+        )
+        .unwrap();
+        let decoded = image::load_from_memory(&png).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (80, 40));
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    }
+
+    #[test]
+    fn svg_rasterizer_fails_closed_on_entities_and_oversized_surfaces() {
+        assert!(rasterize_svg_image(
+            br#"<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///secret">]><svg/>"#
+        )
+        .is_err());
+        assert!(rasterize_svg_image(
+            br#"<svg xmlns="http://www.w3.org/2000/svg" width="4097" height="1"/>"#
+        )
+        .is_err());
+        assert!(rasterize_svg_image(
+            br#"<svg xmlns="http://www.w3.org/2000/svg" width="4096" height="4096"/>"#
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn svg_active_nodes_and_external_images_never_reach_output_xml() {
+        let png = rasterize_svg_image(
+            br#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><script>alert(1)</script><foreignObject>html</foreignObject><image href="https://tracker.invalid/x.png"/></svg>"#,
+        )
+        .unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        assert!(!String::from_utf8_lossy(&png).contains("tracker.invalid"));
     }
 }

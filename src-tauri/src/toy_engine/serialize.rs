@@ -52,6 +52,16 @@ pub struct SerializableBox {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub background_color: Option<[u8; 4]>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub background_image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub border_radius: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub box_shadow: Option<String>,
+    #[serde(default)]
+    pub overflow_hidden: bool,
+    #[serde(default)]
+    pub z_index: i32,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub text_color: Option<[u8; 4]>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub image_url: Option<String>,
@@ -61,6 +71,8 @@ pub struct SerializableBox {
     pub font_weight_bold: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub font_style_italic: Option<bool>,
+    #[serde(default)]
+    pub letter_spacing: f32,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub text_decoration_underline: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -99,11 +111,17 @@ impl SerializableBox {
         let mut tag_name = None;
         let mut text_content = None;
         let mut background_color = None;
+        let mut background_image = None;
+        let mut border_radius = None;
+        let mut box_shadow = None;
+        let mut overflow_hidden = false;
+        let mut z_index = 0;
         let mut text_color = None;
         let mut image_url = None;
         let mut font_size = None;
         let mut font_weight_bold = None;
         let mut font_style_italic = None;
+        let mut letter_spacing = 0.0;
         let mut text_decoration_underline = None;
         let mut text_align = None;
         let mut border_color = None;
@@ -123,6 +141,23 @@ impl SerializableBox {
                 .to_string();
                 background_color = extract_color(node, "background-color")
                     .or_else(|| extract_color(node, "background"));
+                background_image = keyword_value(node, "background-image").or_else(|| {
+                    keyword_value(node, "background").filter(|value| {
+                        value.contains("gradient(") || value.trim_start().starts_with("url(")
+                    })
+                });
+                border_radius = match node.value("border-radius") {
+                    Some(Value::Length(value, Unit::Px)) => Some(value.max(0.0)),
+                    _ => None,
+                };
+                box_shadow = keyword_value(node, "box-shadow")
+                    .filter(|value| !value.eq_ignore_ascii_case("none"));
+                overflow_hidden = matches!(node.value("overflow"), Some(Value::Keyword(value)) if value == "hidden" || value == "clip");
+                z_index = match node.value("z-index") {
+                    Some(Value::Length(value, _)) => value as i32,
+                    Some(Value::Keyword(value)) => value.parse().unwrap_or(0),
+                    _ => 0,
+                };
                 text_color = extract_color(node, "color");
                 border_color = extract_color(node, "border-color");
                 border_style = match node.value("border-style") {
@@ -157,13 +192,17 @@ impl SerializableBox {
                         )
                     }
                     // CSS parses numeric font-weight as a length (e.g. "700" -> Length(700, Px))
-                    Some(Value::Length(n, _)) => Some(n >= 700.0),
+                    Some(Value::Length(n, _)) => Some(n >= 600.0),
                     _ => None,
                 };
                 font_style_italic = Some(matches!(
                     node.value("font-style"),
                     Some(Value::Keyword(value)) if value == "italic" || value == "oblique"
                 ));
+                letter_spacing = match node.value("letter-spacing") {
+                    Some(Value::Length(value, Unit::Px)) => value,
+                    _ => 0.0,
+                };
                 text_decoration_underline = Some(matches!(
                     node.value("text-decoration"),
                     Some(Value::Keyword(value)) if value.contains("underline")
@@ -250,16 +289,29 @@ impl SerializableBox {
             border_color,
             border_style,
             background_color,
+            background_image,
+            border_radius,
+            box_shadow,
+            overflow_hidden,
+            z_index,
             text_color,
             image_url,
             font_size,
             font_weight_bold,
             font_style_italic,
+            letter_spacing,
             text_decoration_underline,
             text_align,
             block_container_x: current_block_x,
             link_url,
         }
+    }
+}
+
+fn keyword_value(node: &StyledNode<'_>, property: &str) -> Option<String> {
+    match node.value(property) {
+        Some(Value::Keyword(value)) => Some(value),
+        _ => None,
     }
 }
 

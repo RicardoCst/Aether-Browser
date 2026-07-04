@@ -663,7 +663,8 @@ async function renderNativeAether(url, tabId, generation) {
         try {
             const viewportWidth = Math.max(320, Math.round(svgViewport.clientWidth || viewportContainer.clientWidth || 800));
             const viewportHeight = Math.max(240, Math.round(svgViewport.clientHeight || viewportContainer.clientHeight || 600));
-            const svgString = await invokeWithTimeout('render_page_to_svg', { url, viewportWidth, viewportHeight }, 20000);
+            const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+            const svgString = await invokeWithTimeout('render_page_to_svg', { url, viewportWidth, viewportHeight, prefersDark }, 20000);
             
             // Guard: check if this render is still valid
             if (renderGeneration[tabId] !== generation) {

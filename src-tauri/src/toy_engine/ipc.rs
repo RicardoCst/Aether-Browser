@@ -8,10 +8,13 @@ use crate::toy_engine::html::parse_html;
 use crate::toy_engine::limits::{
     validate_dom_budget, MAX_CSS_BYTES, MAX_HTML_BYTES, MAX_IMPORT_TOTAL,
 };
-use crate::toy_engine::pipeline::{default_ua_css, has_visible_content, render_dom_pipeline};
+use crate::toy_engine::pipeline::{
+    default_ua_css, has_visible_content, render_dom_pipeline, RenderEnvironment,
+};
 use crate::toy_engine::resource_loader::{
-    browser_client_builder, collect_image_urls, expand_css_imports, extract_remote_stylesheet_urls,
-    fetch_bounded_image, fetch_bounded_text, read_bounded_file, replace_image_urls, ImportBudget,
+    apply_image_dimensions, browser_client_builder, collect_image_urls, expand_css_imports,
+    extract_css_resource_urls, extract_remote_stylesheet_urls, fetch_bounded_image,
+    fetch_bounded_text, read_bounded_file, replace_image_urls, ImportBudget,
 };
 use crate::toy_engine::url_resolver::{rebase_css_urls, resolve_resource_urls};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,6 +44,7 @@ pub async fn run_toy_engine(
     url: String,
     viewport_width: Option<f32>,
     viewport_height: Option<f32>,
+    prefers_dark: Option<bool>,
 ) -> Result<String, String> {
     // The lease is ultimately owned by the render worker. If the caller times
     // out, it remains held until that worker really exits.
@@ -100,6 +104,7 @@ pub async fn run_toy_engine(
 
     let default_css = default_ua_css();
 
+    let mut remaining_image_slots = 10_usize;
     if url.starts_with("http://") || url.starts_with("https://") {
         resolve_resource_urls(&mut render_dom, &url);
         let mut image_urls = Vec::new();
@@ -111,25 +116,53 @@ pub async fn run_toy_engine(
             .build()
             .map_err(|e| e.to_string())?;
         let mut replacements = std::collections::HashMap::new();
-        for (index, image_url) in image_urls.into_iter().enumerate() {
-            if index >= 10 {
-                replacements.insert(image_url, String::new());
-            } else if let Ok((mime, bytes)) =
-                fetch_bounded_image(&image_client, &image_url, 2 * 1024 * 1024).await
-            {
-                use base64::Engine;
-                let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
-                replacements.insert(image_url, format!("data:{};base64,{}", mime, encoded));
-            } else {
-                // Never let SVG trigger an uncontrolled follow-up request.
-                replacements.insert(image_url, String::new());
+        let mut image_dimensions = std::collections::HashMap::new();
+        for image_url in image_urls.iter().skip(10) {
+            replacements.insert(image_url.clone(), String::new());
+        }
+        let mut image_tasks = tokio::task::JoinSet::new();
+        let scheduled_images = image_urls.len().min(remaining_image_slots);
+        remaining_image_slots -= scheduled_images;
+        for image_url in image_urls.into_iter().take(scheduled_images) {
+            let client = image_client.clone();
+            image_tasks.spawn(async move {
+                let result = fetch_bounded_image(&client, &image_url, 2 * 1024 * 1024).await;
+                (image_url, result)
+            });
+        }
+        while let Some(task) = image_tasks.join_next().await {
+            let Ok((image_url, result)) = task else {
+                continue;
+            };
+            match result {
+                Ok((mime, bytes)) => {
+                    if let Ok(reader) =
+                        image::io::Reader::new(std::io::Cursor::new(&bytes)).with_guessed_format()
+                    {
+                        if let Ok(dimensions) = reader.into_dimensions() {
+                            image_dimensions.insert(image_url.clone(), dimensions);
+                        }
+                    }
+                    use base64::Engine;
+                    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+                    replacements.insert(image_url, format!("data:{};base64,{}", mime, encoded));
+                }
+                Err(error) => {
+                    println!(
+                        "[AETHER ENGINE] Failed to fetch image '{}': {}",
+                        image_url, error
+                    );
+                    // Never let output SVG trigger an uncontrolled follow-up request.
+                    replacements.insert(image_url, String::new());
+                }
             }
         }
+        apply_image_dimensions(&mut render_dom, &image_dimensions);
         replace_image_urls(&mut render_dom, &replacements);
     }
 
     // Pre-fetch remote stylesheets asynchronously before entering the sync render thread.
-    let prefetched_css = {
+    let mut prefetched_css = {
         let remote_urls = if url.starts_with("http://") || url.starts_with("https://") {
             extract_remote_stylesheet_urls(&render_dom, &url)
         } else {
@@ -153,16 +186,34 @@ pub async fn run_toy_engine(
                 visited: capped_urls.iter().cloned().collect(),
                 remaining: MAX_IMPORT_TOTAL,
             };
+            let mut stylesheet_tasks = tokio::task::JoinSet::new();
+            for (index, css_url) in capped_urls.iter().cloned().enumerate() {
+                let task_client = client.clone();
+                stylesheet_tasks.spawn(async move {
+                    let result =
+                        fetch_bounded_text(&task_client, &css_url, MAX_CSS_BYTES, &["text/css"])
+                            .await;
+                    (index, css_url, result)
+                });
+            }
+            let mut top_level = Vec::new();
+            while let Some(task) = stylesheet_tasks.join_next().await {
+                if let Ok(result) = task {
+                    top_level.push(result);
+                }
+            }
+            // Network completion order must not alter CSS cascade order.
+            top_level.sort_by_key(|(index, _, _)| *index);
             let mut fetched = String::new();
-            for css_url in &capped_urls {
-                match fetch_bounded_text(&client, css_url, MAX_CSS_BYTES, &["text/css"]).await {
+            for (_, css_url, result) in top_level {
+                match result {
                     Ok(text) => {
                         println!(
                             "[AETHER ENGINE] Fetched remote stylesheet: {} ({} bytes)",
-                            css_url,
+                            &css_url,
                             text.len()
                         );
-                        let rebased = rebase_css_urls(&text, css_url);
+                        let rebased = rebase_css_urls(&text, &css_url);
                         // Inline any @import-ed stylesheets (bounded recursion).
                         let expanded =
                             expand_css_imports(&client, rebased, css_url.clone(), 0, &mut budget)
@@ -172,13 +223,38 @@ pub async fn run_toy_engine(
                     }
                     Err(e) => println!(
                         "[AETHER ENGINE] Failed to fetch stylesheet '{}': {}",
-                        css_url, e
+                        &css_url, e
                     ),
                 }
             }
             fetched
         }
     };
+
+    // Embed bounded CSS background images just like <img> resources. The
+    // rebasing pass above has already made these URLs absolute.
+    if remaining_image_slots > 0 && !prefetched_css.is_empty() {
+        let css_image_urls = extract_css_resource_urls(&prefetched_css);
+        let client = browser_client_builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        let mut tasks = tokio::task::JoinSet::new();
+        for resource_url in css_image_urls.into_iter().take(remaining_image_slots) {
+            let task_client = client.clone();
+            tasks.spawn(async move {
+                let result =
+                    fetch_bounded_image(&task_client, &resource_url, 2 * 1024 * 1024).await;
+                (resource_url, result)
+            });
+        }
+        while let Some(Ok((resource_url, Ok((mime, bytes))))) = tasks.join_next().await {
+            use base64::Engine;
+            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+            prefetched_css =
+                prefetched_css.replace(&resource_url, &format!("data:{};base64,{}", mime, encoded));
+        }
+    }
 
     // Native mode is deliberately best-effort. Unsupported web-platform
     // features degrade inside the toy engine instead of forcing Chromium.
@@ -203,10 +279,13 @@ pub async fn run_toy_engine(
                 prefetched_css,
                 document_url,
                 false,
-                (
-                    viewport_width.unwrap_or(800.0),
-                    viewport_height.unwrap_or(600.0),
-                ),
+                RenderEnvironment {
+                    prefers_dark: prefers_dark.unwrap_or(false),
+                    viewport_size: (
+                        viewport_width.unwrap_or(800.0),
+                        viewport_height.unwrap_or(600.0),
+                    ),
+                },
             )
         })
         .map_err(|e| format!("Failed to spawn render thread: {}", e))?;
@@ -331,7 +410,10 @@ mod tests {
             String::new(),
             None,
             true,
-            (1249.0, 720.0),
+            RenderEnvironment {
+                prefers_dark: false,
+                viewport_size: (1249.0, 720.0),
+            },
         );
         let root: SerializableBox = serde_json::from_str(&json).unwrap();
         fn collect_paragraphs<'a>(
@@ -358,11 +440,19 @@ mod tests {
                     y,
                     text,
                     font_size,
+                    bold,
                     ..
                 } => Some((
                     *x,
                     *y,
-                    text.chars().count() as f32 * *font_size * 0.52,
+                    crate::toy_engine::text_metrics::measure_str(
+                        text,
+                        *font_size,
+                        crate::toy_engine::text_metrics::FontStyle {
+                            monospace: false,
+                            bold: *bold,
+                        },
+                    ),
                     text,
                     *font_size,
                 )),
@@ -402,7 +492,9 @@ mod tests {
 
     #[test]
     fn words_after_nested_inline_use_remaining_line_space() {
-        let html = "<style>p { width:110px }</style><p>alpha <strong>beta</strong> go on later</p>";
+        // Width tuned to real Helvetica metrics: "alpha beta go" ≈ 84.8px fits,
+        // adding " on" (≈ +19.5px) must wrap.
+        let html = "<style>p { width:95px }</style><p>alpha <strong>beta</strong> go on later</p>";
         let json = render_pipeline(html.into(), default_ua_css(), None, String::new(), None);
         let root: SerializableBox = serde_json::from_str(&json).unwrap();
         let mut commands = Vec::new();
@@ -490,6 +582,44 @@ mod tests {
     }
 
     #[test]
+    fn best_site_core_css_matches_browser_geometry_and_dark_media() {
+        let root_node = parse_html(
+            "<html><body><h1>The <i>best</i> website</h1><p class='st'>For real.</p><h2>Styling?</h2></body></html>".into(),
+        );
+        let css = "body{font-family:Open Sans,Arial;color:#454545;font-size:16px;margin:2em auto;max-width:800px;padding:1em;line-height:1.4}p.st{margin-top:-1em}@media (prefers-color-scheme:dark){html{background-color:#000}body{color:#d9d9d9}}".into();
+        let json = render_dom_pipeline(
+            root_node,
+            default_ua_css(),
+            None,
+            css,
+            None,
+            false,
+            RenderEnvironment {
+                prefers_dark: true,
+                viewport_size: (1280.0, 720.0),
+            },
+        );
+        let root: SerializableBox = serde_json::from_str(&json).unwrap();
+        fn find<'a>(node: &'a SerializableBox, tag: &str) -> Option<&'a SerializableBox> {
+            if node.tag_name.as_deref() == Some(tag) {
+                return Some(node);
+            }
+            node.children.iter().find_map(|child| find(child, tag))
+        }
+        let html = find(&root, "html").unwrap();
+        let body = find(&root, "body").unwrap();
+        let h1 = find(&root, "h1").unwrap();
+        let h2 = find(&root, "h2").unwrap();
+        assert_eq!(html.background_color, Some([0, 0, 0, 255]));
+        assert_eq!(body.text_color, Some([217, 217, 217, 255]));
+        assert!((body.rect.x - 240.0).abs() < 0.1);
+        assert!((body.rect.width - 800.0).abs() < 0.1);
+        assert!((h1.rect.y - 69.44).abs() < 0.2);
+        assert!((h1.rect.height - 44.8).abs() < 0.1);
+        assert!((h2.rect.height - 33.6).abs() < 0.1);
+    }
+
+    #[test]
     fn extracts_and_resolves_css_imports() {
         let css = "@import \"reset.css\";\n\
                    @import url(theme/dark.css) screen and (min-width:700px);\n\
@@ -511,12 +641,13 @@ mod tests {
     #[ignore = "live network cross-engine diagnostic"]
     async fn cross_examine_live_websites() {
         for url in [
+            "https://thebestmotherfucking.website/",
             "https://example.com/",
             "https://info.cern.ch/hypertext/WWW/TheProject.html",
             "https://httpbin.org/html",
             "https://www.w3.org/Style/Examples/011/mypage.html",
         ] {
-            let json = run_toy_engine(url.to_string(), Some(1280.0), Some(720.0))
+            let json = run_toy_engine(url.to_string(), Some(1280.0), Some(720.0), Some(true))
                 .await
                 .unwrap();
             let root: SerializableBox = serde_json::from_str(&json).unwrap();
@@ -588,5 +719,22 @@ mod tests {
                 commands.len(),
             );
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "live network SVG diagnostic"]
+    async fn render_best_site_svg_diagnostic() {
+        let json = run_toy_engine(
+            "https://thebestmotherfucking.website/".into(),
+            Some(1280.0),
+            Some(720.0),
+            Some(true),
+        )
+        .await
+        .unwrap();
+        let svg = crate::toy_engine::paint_layout_json(&json).unwrap();
+        let path = std::env::temp_dir().join("aether-thebestmotherfucking-website.svg");
+        std::fs::write(&path, svg).unwrap();
+        println!("AETHER_SVG={}", path.display());
     }
 }

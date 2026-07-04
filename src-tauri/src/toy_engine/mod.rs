@@ -35,6 +35,7 @@ pub mod resource_loader;
 pub mod serialize;
 pub mod style;
 pub mod svg_backend;
+pub mod text_metrics;
 pub mod url_resolver;
 
 // Convenience re-exports used by main.rs

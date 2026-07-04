@@ -17,6 +17,10 @@ url = "2.5"
 boa_engine = { version = "0.19", features = ["annex-b", "fuzz"] }
 kuchikiki = "0.8"
 base64 = "0.22"
+encoding_rs = "0.8"
+image = { version = "0.24", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+usvg = { version = "0.47", default-features = false }
+resvg = { version = "0.47", default-features = false }
 
 [features]
 default = [ "custom-protocol" ]

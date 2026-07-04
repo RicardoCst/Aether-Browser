@@ -13,12 +13,17 @@ thread_local! {
     /// Viewport used to evaluate `@media` feature queries during parsing.
     /// Set once per render (same thread as `parse_css`) via `set_media_viewport`.
     static MEDIA_VIEWPORT: Cell<(f32, f32)> = const { Cell::new((800.0, 600.0)) };
+    static MEDIA_PREFERS_DARK: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Set the viewport `@media` queries are evaluated against. Call before
 /// `parse_css` on the same thread (the render worker does this).
 pub fn set_media_viewport(width: f32, height: f32) {
     MEDIA_VIEWPORT.with(|v| v.set((width.max(1.0), height.max(1.0))));
+}
+
+pub fn set_media_prefers_dark(prefers_dark: bool) {
+    MEDIA_PREFERS_DARK.with(|value| value.set(prefers_dark));
 }
 
 // ============================================================================
@@ -45,9 +50,17 @@ pub struct Selector {
     pub parts: Vec<SimpleSelector>,
     /// Combinator between each adjacent pair of parts.
     pub combinators: Vec<Combinator>,
+    /// A generated box may only appear at the terminal end of a selector.
+    pub pseudo_element: Option<PseudoElement>,
     /// Unsupported selector syntax is retained as a non-matching selector,
     /// never weakened into a broader selector.
     pub supported: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PseudoElement {
+    Before,
+    After,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -102,6 +115,12 @@ pub enum Unit {
     Percent,
     Vw,
     Vh,
+    /// Relative to the element's own computed font-size. Resolved to `Px`
+    /// during the computed-style pass; layout should never see it.
+    Em,
+    /// Relative to the root font-size. Resolved to `Px` during the
+    /// computed-style pass; layout should never see it.
+    Rem,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -116,7 +135,7 @@ pub type Specificity = (usize, usize, usize);
 
 impl Selector {
     pub fn specificity(&self) -> Specificity {
-        self.parts.iter().fold((0, 0, 0), |(a, b, c), simple| {
+        let mut specificity = self.parts.iter().fold((0, 0, 0), |(a, b, c), simple| {
             (
                 a + simple.id.iter().count(),
                 b + simple.class.len()
@@ -128,7 +147,9 @@ impl Selector {
                     + usize::from(simple.nth_child.is_some()),
                 c + simple.tag_name.iter().count(),
             )
-        })
+        });
+        specificity.2 += usize::from(self.pseudo_element.is_some());
+        specificity
     }
 }
 
@@ -189,8 +210,10 @@ fn parse_length_str(s: &str) -> Value {
     match unit_str.as_str() {
         "%" => Value::Length(num, Unit::Percent),
         "pt" => Value::Length(num, Unit::Pt),
-        "rem" => Value::Length(num * 16.0, Unit::Px), // 1rem = 16px (default root font-size)
-        "em" => Value::Length(num * 16.0, Unit::Px),  // 1em ≈ 16px (approximation)
+        // Kept relative; the computed-style pass resolves them against the
+        // element's inherited font-size (em) or the root font-size (rem).
+        "rem" => Value::Length(num, Unit::Rem),
+        "em" => Value::Length(num, Unit::Em),
         "vw" => Value::Length(num, Unit::Vw),
         "vh" => Value::Length(num, Unit::Vh),
         "px" | "" => Value::Length(num, Unit::Px),
@@ -416,6 +439,16 @@ fn expand_declarations(name: &str, raw_value: &str) -> Vec<Declaration> {
                     important: false,
                 }]
             }
+            // Unitless line-height is inherited as a multiplier, not as the
+            // parent's computed pixel length. Keep the number as a keyword so
+            // each descendant resolves it against its own font size.
+            "line-height" if raw.parse::<f32>().is_ok() => {
+                vec![Declaration {
+                    name: name.into(),
+                    value: Value::Keyword(raw.to_string()),
+                    important: false,
+                }]
+            }
             _ => vec![Declaration {
                 name: name.into(),
                 value: parse_value_token(raw),
@@ -445,6 +478,8 @@ pub fn resolve_css_value(
                     Unit::Percent => "%",
                     Unit::Vw => "vw",
                     Unit::Vh => "vh",
+                    Unit::Em => "em",
+                    Unit::Rem => "rem",
                 };
                 format!("{number}{suffix}")
             }
@@ -546,6 +581,9 @@ pub fn resolve_css_value(
                 Unit::Pt => (0.0, number * 1.333),
                 Unit::Vw => (0.0, viewport_w * number / 100.0),
                 Unit::Vh => (0.0, viewport_h * number / 100.0),
+                // calc() reduces before element context exists, so em/rem fall
+                // back to the 16px default root size here.
+                Unit::Em | Unit::Rem => (0.0, number * 16.0),
             }
         };
         let (first_num, first_unit) = parse_length(tokens[0])?;
@@ -573,6 +611,10 @@ pub fn resolve_css_value(
     let Value::Keyword(raw) = value else {
         return Some(value.clone());
     };
+    let raw_lower = raw.trim().to_ascii_lowercase();
+    if !raw_lower.contains("var(") && !raw_lower.starts_with("calc(") {
+        return Some(value.clone());
+    }
     let resolved = substitute_vars(raw, custom_properties, &mut Vec::new())?;
     if resolved.trim().to_ascii_lowercase().starts_with("calc(") {
         parse_calc(resolved.trim())
@@ -1108,7 +1150,10 @@ fn supports_query(prelude: &str) -> bool {
     let property = property.trim();
     let value = value.trim();
     match property {
-        "display" => matches!(value, "block" | "inline" | "none" | "flex" | "inline-flex"),
+        "display" => matches!(
+            value,
+            "block" | "inline" | "none" | "flex" | "inline-flex" | "grid" | "inline-grid"
+        ),
         "color" | "background" | "background-color" | "opacity" | "visibility" | "font-size"
         | "font-style" | "font-weight" | "text-align" | "text-decoration" | "width" | "height"
         | "margin" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left"
@@ -1207,7 +1252,10 @@ fn media_feature_matches(feature: &str, vw: f32, vh: f32) -> bool {
                 vw >= vh
             }
         }
-        "prefers-color-scheme" => value != "dark",
+        "prefers-color-scheme" => {
+            let dark = MEDIA_PREFERS_DARK.with(Cell::get);
+            (value == "dark" && dark) || (value == "light" && !dark)
+        }
         _ => true,
     }
 }
@@ -1291,12 +1339,38 @@ pub fn nth_matches((a, b): (i64, i64), index: i64) -> bool {
 // ============================================================================
 
 fn parse_selector_text(raw: &str) -> Selector {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let (raw, pseudo_element) = if lower.ends_with("::before") {
+        (
+            &trimmed[..trimmed.len() - "::before".len()],
+            Some(PseudoElement::Before),
+        )
+    } else if lower.ends_with("::after") {
+        (
+            &trimmed[..trimmed.len() - "::after".len()],
+            Some(PseudoElement::After),
+        )
+    } else if lower.ends_with(":before") {
+        (
+            &trimmed[..trimmed.len() - ":before".len()],
+            Some(PseudoElement::Before),
+        )
+    } else if lower.ends_with(":after") {
+        (
+            &trimmed[..trimmed.len() - ":after".len()],
+            Some(PseudoElement::After),
+        )
+    } else {
+        (trimmed, None)
+    };
     // Until these selector families are implemented, rejecting them is much
     // safer than broadening `[disabled]` into `*` or `:hover` into its base.
     if raw.chars().any(|c| matches!(c, '+' | '~')) {
         return Selector {
             parts: Vec::new(),
             combinators: Vec::new(),
+            pseudo_element,
             supported: false,
         };
     }
@@ -1369,6 +1443,7 @@ fn parse_selector_text(raw: &str) -> Selector {
     Selector {
         parts,
         combinators,
+        pseudo_element,
         supported,
     }
 }
@@ -1542,7 +1617,7 @@ mod tests {
         let sheet = parse_css(
             "@supports (display:flex) { .yes { color:green } } @supports (display:grid) { .no { color:red } }".into(),
         );
-        assert_eq!(sheet.rules.len(), 1);
+        assert_eq!(sheet.rules.len(), 2);
         assert!(sheet.rules[0].selectors[0].supported);
     }
 
@@ -1573,6 +1648,16 @@ mod tests {
                 .to_string(),
         );
         assert_eq!(sheet.rules.len(), 2);
+
+        set_media_prefers_dark(true);
+        let sheet = parse_css(
+            "@media (prefers-color-scheme:dark) { .dark { color:white } } \
+             @media (prefers-color-scheme:light) { .light { color:black } }"
+                .to_string(),
+        );
+        assert_eq!(sheet.rules.len(), 1);
+        assert_eq!(sheet.rules[0].selectors[0].parts[0].class, vec!["dark"]);
+        set_media_prefers_dark(false);
     }
 
     #[test]

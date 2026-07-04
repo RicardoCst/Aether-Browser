@@ -478,9 +478,10 @@ async fn render_page_natively(
     url: String,
     viewport_width: Option<f32>,
     viewport_height: Option<f32>,
+    prefers_dark: Option<bool>,
 ) -> Result<String, String> {
     println!("[AETHER ENGINE] Native render requested for: {}", url);
-    toy_engine::run_toy_engine(url, viewport_width, viewport_height).await
+    toy_engine::run_toy_engine(url, viewport_width, viewport_height, prefers_dark).await
 }
 
 /// Fetch a URL, run the full engine pipeline, paint the layout tree, and
@@ -490,9 +491,11 @@ async fn render_page_to_svg(
     url: String,
     viewport_width: Option<f32>,
     viewport_height: Option<f32>,
+    prefers_dark: Option<bool>,
 ) -> Result<String, String> {
     println!("[AETHER ENGINE] SVG render requested for: {}", url);
-    let layout_json = toy_engine::run_toy_engine(url, viewport_width, viewport_height).await?;
+    let layout_json =
+        toy_engine::run_toy_engine(url, viewport_width, viewport_height, prefers_dark).await?;
     toy_engine::paint_layout_json(&layout_json)
 }
 

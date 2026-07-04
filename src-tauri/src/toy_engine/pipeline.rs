@@ -5,14 +5,20 @@
 use crate::toy_engine::css::parse_css;
 use crate::toy_engine::html::{parse_html, Node, NodeType};
 use crate::toy_engine::layout::{
-    build_layout_tree, set_viewport_size, BoxType, Dimensions, LayoutBox, Rect,
+    build_layout_tree, resolve_positioned_layout, set_viewport_size, BoxType, Dimensions,
+    LayoutBox, Rect,
 };
 use crate::toy_engine::serialize::SerializableBox;
-use crate::toy_engine::style::style_tree;
+use crate::toy_engine::style::{materialize_pseudo_elements, style_tree};
 use crate::toy_engine::url_resolver::resolve_resource_urls;
 
 pub struct Viewport {
     pub dimensions: Dimensions,
+}
+
+pub(crate) struct RenderEnvironment {
+    pub(crate) prefers_dark: bool,
+    pub(crate) viewport_size: (f32, f32),
 }
 
 impl Default for Viewport {
@@ -51,17 +57,17 @@ pub(crate) fn default_ua_css() -> String {
         script, style, template, link, meta, title, head, noscript, option,
         datalist, colgroup, col, source, picture { display: none; }
         body { margin: 8px; }
-        ul, ol { padding-left: 40px; margin-top: 16px; margin-bottom: 16px; }
-        li { display: block; margin-bottom: 4px; }
-        blockquote { margin-left: 40px; margin-right: 40px; margin-top: 16px; margin-bottom: 16px; }
-        h1 { font-size: 32px; font-weight: bold; margin-top: 10px; margin-bottom: 10px; }
-        h2 { font-size: 24px; font-weight: bold; margin-top: 8px;  margin-bottom: 8px; }
-        h3 { font-size: 18px; font-weight: bold; margin-top: 6px;  margin-bottom: 6px; }
-        h4 { font-size: 16px; font-weight: bold; margin-top: 4px;  margin-bottom: 4px; }
+        ul, ol { padding-left: 40px; margin-top: 1em; margin-bottom: 1em; }
+        li { display: block; }
+        blockquote { margin-left: 40px; margin-right: 40px; margin-top: 1em; margin-bottom: 1em; }
+        h1 { font-size: 32px; font-weight: bold; margin-top: 0.67em; margin-bottom: 0.67em; }
+        h2 { font-size: 24px; font-weight: bold; margin-top: 0.83em; margin-bottom: 0.83em; }
+        h3 { font-size: 18px; font-weight: bold; margin-top: 1em; margin-bottom: 1em; }
+        h4 { font-size: 16px; font-weight: bold; margin-top: 1.33em; margin-bottom: 1.33em; }
         h5 { font-size: 14px; font-weight: bold; }
         h6 { font-size: 12px; font-weight: bold; }
         b, strong { font-weight: bold; }
-        p  { margin-bottom: 10px; }
+        p  { margin-top: 1em; margin-bottom: 1em; }
         center { text-align: center; }
         img { max-width: 800px; }
     "
@@ -84,7 +90,10 @@ pub fn render_pipeline(
         prefetched_css,
         document_url,
         true,
-        (800.0, 600.0),
+        RenderEnvironment {
+            prefers_dark: false,
+            viewport_size: (800.0, 600.0),
+        },
     )
 }
 
@@ -95,11 +104,12 @@ pub(crate) fn render_dom_pipeline(
     prefetched_css: String,
     document_url: Option<&str>,
     execute_javascript: bool,
-    viewport_size: (f32, f32),
+    environment: RenderEnvironment,
 ) -> String {
-    let (viewport_width, viewport_height) = viewport_size;
+    let (viewport_width, viewport_height) = environment.viewport_size;
     set_viewport_size(viewport_width, viewport_height);
     crate::toy_engine::css::set_media_viewport(viewport_width, viewport_height);
+    crate::toy_engine::css::set_media_prefers_dark(environment.prefers_dark);
     if let Some(base) = document_url {
         resolve_resource_urls(&mut root_node, base);
     }
@@ -142,12 +152,14 @@ pub(crate) fn render_dom_pipeline(
         ua_css, prefetched_css, linked_css, page_css
     );
     let stylesheet = parse_css(combined_css);
+    materialize_pseudo_elements(&mut root_node, &stylesheet);
 
     let style_root = style_tree(&root_node, &stylesheet);
     let mut layout_root =
         build_layout_tree(&style_root).unwrap_or_else(|| LayoutBox::new(BoxType::AnonymousBlock));
     let viewport = Viewport::new(viewport_width);
     layout_root.layout(viewport.dimensions);
+    resolve_positioned_layout(&mut layout_root, viewport_width, viewport_height);
 
     // Serialize to JSON while borrows are still valid
     let serializable = SerializableBox::from_layout_box(&layout_root);
@@ -194,7 +206,7 @@ fn collect_linked_stylesheets(node: &Node, base_path: Option<&str>, css: &mut St
             let is_stylesheet = elem
                 .attributes
                 .get("rel")
-                .map(|r| r.eq_ignore_ascii_case("stylesheet"))
+                .map(|r| crate::toy_engine::resource_loader::rel_contains(r, "stylesheet"))
                 .unwrap_or(false);
             if is_stylesheet {
                 if let Some(href) = elem.attributes.get("href") {
